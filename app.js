@@ -1,7 +1,6 @@
 (function () {
   const SKILLS = window.SKILLS, ROLES = window.ROLES, PROOFS = window.PROOFS;
   const NS = "http://www.w3.org/2000/svg";
-  const W = 1000, H = 720, CX = W / 2, CY = H / 2;
   const ROLE_COLORS = { abyat: "#7dd3fc", kac: "#c4b5fd", ba: "#f9a8d4", cva: "#86efac", learn: "#fdba74" };
   const roleById = Object.fromEntries(ROLES.map(r => [r.id, r]));
   const skillById = Object.fromEntries(SKILLS.map(s => [s.id, s]));
@@ -10,48 +9,9 @@
   const tip = document.getElementById("tip");
   const panel = document.getElementById("panel");
   const state = { skill: null, role: "all" };
+  const phone = window.matchMedia("(max-width: 600px)");
+  let W, H, CX, CY, links = [];
 
-  // ---------- Layout ----------
-  // Skills sit on an ellipse; proofs settle between the skills they prove.
-  SKILLS.forEach((s, i) => {
-    const a = (i / SKILLS.length) * Math.PI * 2 - Math.PI / 2;
-    s.x = CX + Math.cos(a) * 360;
-    s.y = CY + Math.sin(a) * 255;
-  });
-
-  let seed = 7;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-
-  PROOFS.forEach((p, i) => {
-    const pts = p.skills.map(id => skillById[id]);
-    let bx = pts.reduce((t, s) => t + s.x, 0) / pts.length;
-    let by = pts.reduce((t, s) => t + s.y, 0) / pts.length;
-    const pull = pts.length === 1 ? 0.28 : 0.18;      // drift toward the centre
-    bx += (CX - bx) * pull; by += (CY - by) * pull;
-    p.bx = bx; p.by = by;
-    p.x = bx + (rand() - 0.5) * 60; p.y = by + (rand() - 0.5) * 60;
-    p.i = i;
-  });
-
-  // Simple relaxation so stars don't overlap each other or the skill labels.
-  for (let it = 0; it < 220; it++) {
-    PROOFS.forEach(p => {
-      let fx = (p.bx - p.x) * 0.02, fy = (p.by - p.y) * 0.02;
-      PROOFS.forEach(q => {
-        if (q === p) return;
-        const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 0.01;
-        if (d < 58) { fx += (dx / d) * (58 - d) * 0.25; fy += (dy / d) * (58 - d) * 0.25; }
-      });
-      SKILLS.forEach(s => {
-        const dx = p.x - s.x, dy = p.y - (s.y + 10), d = Math.hypot(dx, dy) || 0.01;
-        if (d < 80) { fx += (dx / d) * (80 - d) * 0.3; fy += (dy / d) * (80 - d) * 0.3; }
-      });
-      p.x = Math.min(W - 30, Math.max(30, p.x + fx));
-      p.y = Math.min(H - 30, Math.max(30, p.y + fy));
-    });
-  }
-
-  // ---------- Drawing ----------
   const el = (tag, attrs, parent) => {
     const n = document.createElementNS(NS, tag);
     for (const k in attrs) n.setAttribute(k, attrs[k]);
@@ -59,40 +19,89 @@
     return n;
   };
 
-  const defs = el("defs", {}, svg);
-  defs.innerHTML = '<filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+  // Wide screens get a landscape sky; phones get a tall one so stars and labels stay readable.
+  function buildSky() {
+    const tall = phone.matches;
+    W = tall ? 640 : 1000; H = tall ? 860 : 720; CX = W / 2; CY = H / 2;
+    const RX = tall ? 215 : 360, RY = tall ? 340 : 255;
+    svg.setAttribute("viewBox", tall ? `-50 -20 ${W + 100} ${H + 40}` : `-60 -10 ${W + 120} ${H + 20}`);
+    svg.innerHTML = "";
+    links = [];
 
-  const gLinks = el("g", {}, svg), gProofs = el("g", {}, svg), gSkills = el("g", {}, svg);
+    SKILLS.forEach((s, i) => {
+      const a = (i / SKILLS.length) * Math.PI * 2 - Math.PI / 2;
+      s.x = CX + Math.cos(a) * RX;
+      s.y = CY + Math.sin(a) * RY;
+    });
 
-  const links = [];
-  PROOFS.forEach(p => p.skills.forEach(id => {
-    const s = skillById[id];
-    const line = el("line", { class: "link", x1: p.x, y1: p.y, x2: s.x, y2: s.y }, gLinks);
-    links.push({ line, proof: p, skill: id });
-  }));
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    PROOFS.forEach((p, i) => {
+      const pts = p.skills.map(id => skillById[id]);
+      let bx = pts.reduce((t, s) => t + s.x, 0) / pts.length;
+      let by = pts.reduce((t, s) => t + s.y, 0) / pts.length;
+      const pull = pts.length === 1 ? 0.28 : 0.18;
+      bx += (CX - bx) * pull; by += (CY - by) * pull;
+      p.bx = bx; p.by = by;
+      p.x = bx + (rand() - 0.5) * 60; p.y = by + (rand() - 0.5) * 60;
+      p.i = i;
+    });
 
-  PROOFS.forEach(p => {
-    const g = el("g", { class: "proof", tabindex: 0, role: "button", "aria-label": roleById[p.role].name + ": " + p.text }, gProofs);
-    el("circle", { cx: p.x, cy: p.y, r: 4.5, fill: ROLE_COLORS[p.role], filter: "url(#glow)" }, g);
-    el("circle", { cx: p.x, cy: p.y, r: 16, fill: "transparent" }, g); // larger hit area
-    g.addEventListener("click", () => showProof(p));
-    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showProof(p); } });
-    g.addEventListener("mouseenter", () => showTip(p.x, p.y, roleById[p.role].name, p.text));
-    g.addEventListener("mouseleave", hideTip);
-    p.node = g;
-  });
+    const gap = tall ? 52 : 58, skillGap = tall ? 70 : 80;
+    for (let it = 0; it < 220; it++) {
+      PROOFS.forEach(p => {
+        let fx = (p.bx - p.x) * 0.02, fy = (p.by - p.y) * 0.02;
+        PROOFS.forEach(q => {
+          if (q === p) return;
+          const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 0.01;
+          if (d < gap) { fx += (dx / d) * (gap - d) * 0.25; fy += (dy / d) * (gap - d) * 0.25; }
+        });
+        SKILLS.forEach(s => {
+          const dx = p.x - s.x, dy = p.y - (s.y + 10), d = Math.hypot(dx, dy) || 0.01;
+          if (d < skillGap) { fx += (dx / d) * (skillGap - d) * 0.3; fy += (dy / d) * (skillGap - d) * 0.3; }
+        });
+        p.x = Math.min(W - 30, Math.max(30, p.x + fx));
+        p.y = Math.min(H - 30, Math.max(30, p.y + fy));
+      });
+    }
 
-  SKILLS.forEach(s => {
-    const g = el("g", { class: "skill", tabindex: 0, role: "button", "aria-label": s.name }, gSkills);
-    const halo = el("circle", { class: "halo", cx: s.x, cy: s.y, r: 18 }, g);
-    halo.style.animationDelay = (Math.random() * -4) + "s";
-    el("circle", { class: "core", cx: s.x, cy: s.y, r: 8 }, g);
-    const label = el("text", { x: s.x, y: s.y + (s.y > CY + 50 ? 34 : -22) }, g);
-    label.textContent = s.short || s.name;
-    g.addEventListener("click", () => selectSkill(s.id));
-    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectSkill(s.id); } });
-    s.node = g;
-  });
+    const defs = el("defs", {}, svg);
+    defs.innerHTML = '<filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+    const gLinks = el("g", {}, svg), gProofs = el("g", {}, svg), gSkills = el("g", {}, svg);
+
+    PROOFS.forEach(p => p.skills.forEach(id => {
+      const s = skillById[id];
+      const line = el("line", { class: "link", x1: p.x, y1: p.y, x2: s.x, y2: s.y }, gLinks);
+      links.push({ line, proof: p, skill: id });
+    }));
+
+    PROOFS.forEach(p => {
+      const g = el("g", { class: "proof", tabindex: 0, role: "button", "aria-label": roleById[p.role].name + ": " + p.text }, gProofs);
+      el("circle", { cx: p.x, cy: p.y, r: 4.5, fill: ROLE_COLORS[p.role], filter: "url(#glow)" }, g);
+      el("circle", { cx: p.x, cy: p.y, r: 16, fill: "transparent" }, g); // larger hit area
+      g.addEventListener("click", () => showProof(p));
+      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showProof(p); } });
+      g.addEventListener("mouseenter", () => showTip(p.x, p.y, roleById[p.role].name, p.text));
+      g.addEventListener("mouseleave", hideTip);
+      p.node = g;
+    });
+
+    SKILLS.forEach(s => {
+      const g = el("g", { class: "skill", tabindex: 0, role: "button", "aria-label": s.name }, gSkills);
+      const halo = el("circle", { class: "halo", cx: s.x, cy: s.y, r: 18 }, g);
+      halo.style.animationDelay = (Math.random() * -4) + "s";
+      el("circle", { class: "core", cx: s.x, cy: s.y, r: 8 }, g);
+      const below = s.y > CY + 50;
+      const label = el("text", { x: s.x, y: s.y + (below ? (tall ? 46 : 34) : (tall ? -32 : -22)) }, g);
+      label.textContent = s.short || s.name;
+      g.addEventListener("click", () => { selectSkill(s.id); if (phone.matches) panel.scrollIntoView({ behavior: "smooth", block: "start" }); });
+      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectSkill(s.id); } });
+      s.node = g;
+    });
+  }
+
+  buildSky();
+  phone.addEventListener("change", () => { buildSky(); render(); });
 
   // ---------- Tooltip ----------
   function showTip(x, y, kicker, text) {
@@ -181,6 +190,7 @@
 
   function showProof(p) {
     hideTip();
+    if (phone.matches) setTimeout(() => panel.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
     const r = roleById[p.role];
     header(r.name + " · " + r.period, r.title, p.text);
     const k = document.createElement("p"); k.className = "panel-kicker"; k.style.marginTop = "20px"; k.textContent = "Skills this proves";
