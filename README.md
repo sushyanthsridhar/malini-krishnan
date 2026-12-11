@@ -10,12 +10,13 @@ No build step: plain HTML, CSS and JavaScript, hosted free on GitHub Pages.
 - `style.css` – look and feel
 - `Malini_Krishnan_CV.pdf` – downloadable CV (phone number removed)
 
-## Preview locally
+## Live preview
 ```
-cd website_malini
-python3 -m http.server 8000
+cd ~/Research/website_malini
+python3 serve.py
 ```
-Then open http://localhost:8000
+Open http://localhost:8000 and leave it open. Every time a file is saved,
+the page reloads by itself. Ctrl+C stops it.
 
 ## Add a new achievement
 Add a line to `PROOFS` in `data.js`, e.g.
